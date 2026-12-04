@@ -14,22 +14,25 @@ from data_prepare.dataset import mask_tokens
 from bert.loss import mlm_loss
 
 
-def train(model, loader, epochs, lr, mask_id, vocab_size, mask_prob=0.15, clip=1.0):
+def train(model, loader, epochs, lr, mask_id, vocab_size, mask_prob=0.15, clip=1.0, optimizer=None):
     """
     Args:
         model:      BertModel (already on its device)
         loader:     DataLoader yielding (ids, pad_mask)
         epochs:     number of passes over the data
-        lr:         learning rate
+        lr:         learning rate (used only when a new optimizer is created)
         mask_id:    ID of the [MASK] token
         vocab_size: vocabulary size
         mask_prob:  masking probability
         clip:       max gradient norm
+        optimizer:  None -> create a new AdamW (fresh start)
+                    given -> keep using it (resume, or save it afterwards)
 
     Returns:
         losses: list of float, one per batch
     """
-    optimizer = torch.optim.AdamW(model.parameters(), lr=lr)
+    if optimizer is None:
+        optimizer = torch.optim.AdamW(model.parameters(), lr=lr)
     device = next(model.parameters()).device     # train where the model lives
     model.train()                                # dropout ON
 
