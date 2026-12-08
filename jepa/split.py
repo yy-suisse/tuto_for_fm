@@ -6,8 +6,6 @@
 context = seq[:k], target = seq[k + gap:], the `gap` tokens in between are dropped.
 The gap is given to the predictor, never to the encoder.
 """
-from functools import partial
-
 import torch
 
 from data_prepare.dataset import collate_pad

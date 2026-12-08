@@ -1,3 +1,10 @@
+"""JEPA target encoder: frozen copy of the online encoder, updated by exponential moving average.
+
+    theta_target <- m * theta_target + (1 - m) * theta_online       m in [0, 1], ~0.996 -> 1.0
+
+Parameters are averaged; buffers (register_buffer, e.g. fixed positions, BatchNorm stats) are copied.
+Every parameter pair has the same shape, e.g. (V, D), (D, D), (D,), so the update is element-wise.
+"""
 import copy
 
 import torch

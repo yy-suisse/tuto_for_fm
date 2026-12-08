@@ -14,7 +14,8 @@ Collapse monitor:   std_z = mean over D of (std over B of z_t)   -> must stay > 
 import torch
 
 from jepa.ema import ema_update
-from jepa.loss import masked_mean_pool, jepa_loss
+from common.pooling import masked_mean_pool
+from jepa.loss import jepa_loss
 
 
 def train_jepa(online, target, predictor, loader, epochs, lr,

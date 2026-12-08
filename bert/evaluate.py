@@ -12,7 +12,7 @@ Rules:
 """
 import torch
 
-from data_prepare.dataset import mask_tokens
+from bert.masking import mask_tokens
 from bert.loss import mlm_loss
 
 

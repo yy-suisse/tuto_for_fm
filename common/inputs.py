@@ -45,5 +45,5 @@ class FeatureInput(nn.Module):
         T, F = x.size(1), x.size(2)
         assert T <= self.max_len, f"sequence length {T} > max_len {self.max_len}"
         assert F == self.in_dim, f"feature size {F} != in_dim {self.in_dim}"
-        pos = torch.arange(T, device=x.device)
-        return self.proj(x) + self.pos_emb(pos)
+        pos = torch.arange(T, device=x.device)            # (T,)
+        return self.proj(x) + self.pos_emb(pos)           # (B, T, D) + (T, D) broadcast

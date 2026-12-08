@@ -1,12 +1,11 @@
-"""Dataset, collate (crop + pad) and BERT masking.
+"""Dataset and collate (crop + pad). Generic: used by BERT and JEPA.
 
 Pipeline order:
-    raw sequences -> SequenceDataset (one sample, raw length)
-                  -> collate_pad    (crop to max_len, pad to batch max, pad_mask)
-                  -> mask_tokens    (corrupt input, build labels)
+    raw sequences -> SequenceDataset (one sample, raw length (L,))
+                  -> collate_pad    (crop to max_len, pad to batch max -> ids (B, T), pad_mask (B, T))
+                  -> model-specific step: bert.masking.mask_tokens  or  jepa.split.collate_jepa
 
 pad_mask convention: 1 = real token, 0 = padding.
-labels convention:   original token ID at masked positions, -100 elsewhere (ignored by the loss).
 """
 import torch
 from torch.utils.data import Dataset
@@ -51,32 +50,3 @@ def collate_pad(batch, pad_id=0, max_len=None):
         ids[i, :n] = seq                                          # write real tokens
         pad_mask[i, :n] = 1                                       # mark them as real
     return ids, pad_mask
-
-
-def mask_tokens(ids, pad_mask, mask_id, vocab_size, mask_prob=0.15, generator=None):
-    """Corrupt a padded batch for masked language modeling.
-
-    Args:
-        ids:        (B, T) original token IDs
-        pad_mask:   (B, T) 1 = real, 0 = padding
-        mask_id:    ID of the [MASK] token
-        vocab_size: vocabulary size (kept for the later 80/10/10 refinement)
-        mask_prob:  probability of choosing each real token
-        generator:  optional torch.Generator (same device as ids).
-                    None  -> global random state, new masks every call (training)
-                    given -> reproducible masks from its seed (evaluation)
-
-    Returns:
-        corrupted: (B, T) input with chosen positions replaced by mask_id
-        labels:    (B, T) original ID at chosen positions, -100 elsewhere
-    """
-    # Boolean (B, T): random draw below mask_prob AND a real token (never padding)
-    rand = torch.rand(ids.shape, device=ids.device, generator=generator)
-    chosen = (rand < mask_prob) & (pad_mask == 1)
-
-    labels = torch.full_like(ids, -100)       # nothing to predict by default
-    labels[chosen] = ids[chosen]              # predict the original token where masked
-
-    corrupted = ids.clone()                   # keep the original ids untouched
-    corrupted[chosen] = mask_id
-    return corrupted, labels
