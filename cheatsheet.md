@@ -408,3 +408,32 @@ with torch.no_grad():
   2. it stays correct if the target ever shares weights with the online encoder (e.g. `m = 0`, shared embedding table);
   3. it saves memory when something does require grad.
 - Equivalent: `.detach()` on the output.
+
+### Predictor and loss (`jepa/split.py`, `jepa/predictor.py`, `jepa/loss.py`)
+
+Temporal split: context = early part, target = later part, `gap` tokens dropped in between.
+
+```
+[ a  b  c  d | e  f | g  h ]
+  context(k=4)  gap=2  target        k in [1, L - gap - 1], gap in [0, min(max_gap, L - 2)]
+```
+
+| Quantity | Formula | Shape |
+|---|---|---|
+| context embedding | `z_c = pool(E_online(context))` | `(B, D)` |
+| target embedding | `z_t = pool(E_target(target))`, under `no_grad` | `(B, D)` |
+| prediction | `ẑ_t = FFN(z_c + gap_emb(gap))` | `(B, D)` |
+| loss | `mean((ẑ_t − z_t)²)` | scalar |
+
+```python
+def masked_mean_pool(h, pad_mask):                  # (B, T, D), (B, T) -> (B, D)
+    mask = pad_mask.unsqueeze(-1).float()           # (B, T, 1)
+    return (h * mask).sum(1) / mask.sum(1).clamp(min=1)
+```
+
+- **Why a predictor?** With `‖z_c − z_t‖²`, the encoder must give the early and late parts the same vector, so it erases what changes over time (the progression) and can collapse to a constant. The predictor learns the change; the encoder only has to make `z_c` informative enough to predict `z_t`.
+- **The gap goes into the predictor, not the encoder:** `z_c` stays a summary of the past, and the encoder never sees the target date (no leakage).
+- `torch.randint(low, high, ...)`: `high` is **exclusive**. Gap in `[0, max_gap]` → `torch.randint(0, max_gap + 1, (1,))`.
+- `nn.Module.__init__` must call `super().__init__()` first, or layers are not registered.
+- `self.gap_emb(gap)` calls the layer on the input; `self.gap_emb + z_c` adds a module (error).
+- Gradient check after `loss.backward()`: online encoder and predictor have `.grad`, target has none, `z_t.requires_grad == False`.
