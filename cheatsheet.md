@@ -357,3 +357,54 @@ def train(model, loader, epochs, lr, ..., optimizer=None):
 - `optimizer=None` → new AdamW. Given → continues with its saved running averages.
 - When an optimizer is passed, `lr` is ignored: the optimizer already has its own.
 - Resume: `train(model, loader, epochs=5, ..., optimizer=optimizer)`, then save with `epoch=ckpt["epoch"] + 5`.
+
+---
+
+## JEPA
+
+### Target encoder = EMA copy (`jepa/ema.py`)
+
+| | Online (context) encoder | Target encoder |
+|---|---|---|
+| Sees | context part of the sequence | target part |
+| Updated by | gradients (optimizer) | EMA of the online encoder, **no gradients** |
+| Role | the encoder you keep | gives stable targets to predict |
+
+Update after every optimizer step: `θ_target ← m · θ_target + (1 − m) · θ_online`
+- `m` = momentum, usually 0.996 → 1.0 over training. Higher `m` = slower, more stable target.
+- Memory of about `1 / (1 − m)` steps: `m = 0.996` → target ≈ online averaged over the last ~250 steps.
+- Example: `m = 0.99`, target weight 1.0, online weight 2.0 → `0.99·1.0 + 0.01·2.0 = 1.01`.
+
+```python
+def make_target_encoder(encoder):
+    target = copy.deepcopy(encoder)    # real copy (a new model would have random weights)
+    target.requires_grad_(False)       # never trained by the optimizer
+    target.eval()                      # dropout OFF -> stable targets
+    return target
+
+@torch.no_grad()
+def ema_update(target, online, momentum):
+    for p_t, p_o in zip(target.parameters(), online.parameters()):
+        p_t.mul_(momentum).add_(p_o, alpha=1 - momentum)   # in place
+    for b_t, b_o in zip(target.buffers(), online.buffers()):
+        b_t.copy_(b_o)                                     # buffers copied, not averaged
+```
+
+Pitfalls:
+- `p_t = m * p_t + ...` only rebinds a local name; the model is unchanged. Use in-place `mul_` / `add_`.
+- Never put the target's parameters in the optimizer.
+- `parent.train()` also switches every child module back to training mode. Keep the target as its own variable, not as an attribute of the online model.
+- Check with `p.clone()`: without it, the "before" copy is the same tensor that `ema_update` changes, so the check always passes.
+
+### Target outputs: always under `torch.no_grad()`
+
+```python
+with torch.no_grad():
+    z_target = target(target_ids, target_pad_mask)     # fixed goal, no gradient
+```
+
+- With frozen weights and integer inputs, there is already no graph. Still write it:
+  1. it is the **stop-gradient** that prevents collapse (every patient → same vector, loss 0);
+  2. it stays correct if the target ever shares weights with the online encoder (e.g. `m = 0`, shared embedding table);
+  3. it saves memory when something does require grad.
+- Equivalent: `.detach()` on the output.
